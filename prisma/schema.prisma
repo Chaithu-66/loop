@@ -1,0 +1,55 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Workspace {
+  id        Int      @id @default(autoincrement())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users    User[]
+feedback Feedback[]
+reports  Report[]
+}
+
+model User {
+  id          Int        @id @default(autoincrement())
+  name        String
+  email       String     @unique
+  password    String
+  role        String     @default("VIEWER")
+  workspaceId Int?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Feedback {
+  id           Int        @id @default(autoincrement())
+  customerName String
+  feedback     String
+  sentiment    String?
+  theme        String?
+  channel      String?
+  status       String     @default("NEW")
+  workspaceId  Int?
+  workspace    Workspace? @relation(fields: [workspaceId], references: [id])
+
+  createdAt DateTime @default(now())
+}
+model Report {
+  id          Int      @id @default(autoincrement())
+  title       String
+  periodStart DateTime
+  periodEnd   DateTime
+  content     String
+  workspaceId Int
+  workspace   Workspace @relation(fields: [workspaceId], references: [id])
+  createdAt   DateTime @default(now())
+}
