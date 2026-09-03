@@ -38,79 +38,135 @@ async function main() {
 
   const passwordHash = await bcrypt.hash("Demo@12345", 10);
 
-  // Create demo workspace
-  const workspace = await prisma.workspace.create({
-    data: {
+  // Find existing demo workspace or create it
+  let workspace = await prisma.workspace.findFirst({
+    where: {
       name: "LOOP Demo Workspace",
     },
   });
 
-  console.log("Created workspace:", workspace.name);
-
-  // Create three demo users
-  const users = await prisma.user.createMany({
-    data: [
-      {
-        name: "Demo Admin",
-        email: "admin@loopdemo.com",
-        password: passwordHash,
-        role: "ADMIN",
-        workspaceId: workspace.id,
+  if (!workspace) {
+    workspace = await prisma.workspace.create({
+      data: {
+        name: "LOOP Demo Workspace",
       },
-      {
-        name: "Demo Analyst",
-        email: "analyst@loopdemo.com",
-        password: passwordHash,
-        role: "ANALYST",
-        workspaceId: workspace.id,
-      },
-      {
-        name: "Demo Viewer",
-        email: "viewer@loopdemo.com",
-        password: passwordHash,
-        role: "VIEWER",
-        workspaceId: workspace.id,
-      },
-    ],
-  });
-
-  console.log("Created users:", users.count);
-
-  // Create 150 realistic feedback records
-  const feedbackData = [];
-
-  for (let i = 0; i < 150; i++) {
-    const template = feedbackTemplates[i % feedbackTemplates.length];
-
-    const [feedbackText, channel, sentiment, theme] = template;
-
-    const variation = Math.floor(i / feedbackTemplates.length);
-
-    feedbackData.push({
-      customerName: `Demo Customer ${i + 1}`,
-      feedback:
-        variation === 0
-          ? feedbackText
-          : `${feedbackText} This was feedback from customer group ${variation + 1}.`,
-      sentiment,
-      theme,
-      channel,
-      status:
-        i % 5 === 0
-          ? "ACTIONED"
-          : i % 3 === 0
-            ? "REVIEWED"
-            : "NEW",
-      workspaceId: workspace.id,
-      createdAt: new Date(Date.now() - (150 - i) * 24 * 60 * 60 * 1000),
     });
+
+    console.log("Created workspace:", workspace.name);
+  } else {
+    console.log("Using existing workspace:", workspace.name);
   }
 
-  const feedback = await prisma.feedback.createMany({
-    data: feedbackData,
+  // Create demo users only if they do not already exist
+  const demoUsers = [
+    {
+      name: "Demo Admin",
+      email: "admin@loopdemo.com",
+      password: passwordHash,
+      role: "ADMIN",
+      workspaceId: workspace.id,
+    },
+    {
+      name: "Demo Analyst",
+      email: "analyst@loopdemo.com",
+      password: passwordHash,
+      role: "ANALYST",
+      workspaceId: workspace.id,
+    },
+    {
+      name: "Demo Viewer",
+      email: "viewer@loopdemo.com",
+      password: passwordHash,
+      role: "VIEWER",
+      workspaceId: workspace.id,
+    },
+  ];
+
+  let createdUsers = 0;
+
+  for (const user of demoUsers) {
+    const existingUser = await prisma.user.findUnique({
+      where: {
+        email: user.email,
+      },
+    });
+
+    if (!existingUser) {
+      await prisma.user.create({
+        data: user,
+      });
+
+      createdUsers++;
+      console.log("Created user:", user.email);
+    } else {
+      console.log("User already exists:", user.email);
+    }
+  }
+
+  console.log("New users created:", createdUsers);
+
+  // Check how many feedback records already exist
+  const existingFeedbackCount = await prisma.feedback.count({
+    where: {
+      workspaceId: workspace.id,
+    },
   });
 
-  console.log("Created feedback records:", feedback.count);
+  // Only create demo feedback if this workspace has less than 150 records
+  if (existingFeedbackCount < 150) {
+    const feedbackData = [];
+
+    const recordsToCreate = 150 - existingFeedbackCount;
+
+    for (let i = 0; i < recordsToCreate; i++) {
+      const templateIndex =
+        (existingFeedbackCount + i) % feedbackTemplates.length;
+
+      const template = feedbackTemplates[templateIndex];
+
+      const [feedbackText, channel, sentiment, theme] = template;
+
+      const variation = Math.floor(
+        (existingFeedbackCount + i) / feedbackTemplates.length,
+      );
+
+      feedbackData.push({
+        customerName: `Demo Customer ${existingFeedbackCount + i + 1}`,
+        feedback:
+          variation === 0
+            ? feedbackText
+            : `${feedbackText} This was feedback from customer group ${variation + 1}.`,
+        sentiment,
+        theme,
+        channel,
+        status:
+          (existingFeedbackCount + i) % 5 === 0
+            ? "ACTIONED"
+            : (existingFeedbackCount + i) % 3 === 0
+              ? "REVIEWED"
+              : "NEW",
+        workspaceId: workspace.id,
+        createdAt: new Date(
+          Date.now() -
+            (150 - (existingFeedbackCount + i)) *
+              24 *
+              60 *
+              60 *
+              1000,
+        ),
+      });
+    }
+
+    const feedback = await prisma.feedback.createMany({
+      data: feedbackData,
+    });
+
+    console.log("Created new feedback records:", feedback.count);
+  } else {
+    console.log(
+      "Demo workspace already has 150 or more feedback records. No new feedback created.",
+    );
+  }
 
   console.log("");
   console.log("=================================");
